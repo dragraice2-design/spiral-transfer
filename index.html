@@ -102,13 +102,13 @@
     </div>
   </section>
 
-  <!-- ===== Экран 2: результат ===== -->
-  <section id="screenResult" aria-labelledby="resultTitle" hidden>
+  <!-- ===== Экран 2: анимация полёта ===== -->
+  <section id="screenFlight" aria-labelledby="flightTitle" hidden>
     <div class="result-bar">
-      <button class="btn small" id="backButton" type="button">‹ Изменить параметры</button>
+      <button class="btn small" id="abortButton" type="button">‹ Изменить параметры</button>
       <div id="runStatus" class="pill" role="status" aria-live="polite">Подготовка</div>
     </div>
-    <h1 id="resultTitle" style="font-size:clamp(1.5rem,4.2vw,2.2rem);margin-bottom:16px">Полёт и результат</h1>
+    <h1 id="flightTitle" tabindex="-1" class="screen-title">Полёт аппарата</h1>
 
     <div class="result-grid">
       <div class="col">
@@ -117,13 +117,23 @@
           <div class="scale-chip" id="scaleChip">Высоты ×1</div>
           <div class="legend" aria-label="Легенда"><span><i></i>траектория</span><span><i class="t"></i>целевая орбита</span><span><i class="a"></i>тяга</span></div>
         </div>
+      </div>
+
+      <div class="col">
+        <div class="progress" role="progressbar" aria-label="Ход анимации" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack"><span id="progressBar"></span></div>
         <div class="toolbar">
           <button class="btn small" id="pauseButton" type="button">Пауза</button>
-          <button class="btn small" id="skipButton" type="button">Пропустить</button>
-          <button class="btn small" id="replayButton" type="button">Повторить</button>
-          <label class="sr-only" for="resultSpeed" style="position:absolute;left:-9999px">Скорость</label>
+          <button class="btn small primary" id="skipButton" type="button">К результатам ›</button>
           <select id="resultSpeed" aria-label="Скорость просмотра"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
         </div>
+
+        <section class="metrics" aria-label="Текущие показатели">
+          <article class="metric"><span>Время полёта</span><strong id="timeMetric">0 ч 00 мин</strong><small id="progressMetric">0% сценария</small></article>
+          <article class="metric"><span>Высота</span><strong id="altitudeMetric">300 км</strong><small id="targetMetric">цель 800 км</small></article>
+          <article class="metric"><span>Скорость</span><strong id="speedMetric">7,73 км/с</strong><small>инерциальная</small></article>
+          <article class="metric"><span>Рабочее тело</span><strong id="fuelMetric">50 кг</strong><small id="consumedMetric">израсходовано 0 кг</small></article>
+        </section>
+
         <div class="toolbar">
           <div class="segmented" role="group" aria-label="Ракурс камеры">
             <button type="button" data-view="top" aria-pressed="false">Сверху</button>
@@ -140,23 +150,35 @@
           </div>
         </div>
       </div>
+    </div>
+  </section>
 
+  <!-- ===== Экран 3: результаты и график ===== -->
+  <section id="screenResult" aria-labelledby="resultTitle" hidden>
+    <div class="result-bar">
+      <button class="btn small" id="backButton" type="button">‹ Изменить параметры</button>
+    </div>
+    <h1 id="resultTitle" tabindex="-1" class="screen-title">Результаты миссии</h1>
+
+    <div class="result-grid">
       <div class="col">
-        <section class="metrics" aria-label="Текущие показатели">
-          <article class="metric"><span>Время полёта</span><strong id="timeMetric">0 ч 00 мин</strong><small id="progressMetric">0% сценария</small></article>
-          <article class="metric"><span>Высота</span><strong id="altitudeMetric">300 км</strong><small id="targetMetric">цель 800 км</small></article>
-          <article class="metric"><span>Скорость</span><strong id="speedMetric">7,73 км/с</strong><small>инерциальная</small></article>
-          <article class="metric"><span>Рабочее тело</span><strong id="fuelMetric">50 кг</strong><small id="consumedMetric">израсходовано 0 кг</small></article>
-        </section>
-
         <section class="panel" aria-labelledby="verdictTitle">
-          <div class="verdict-head"><h2 id="verdictTitle">Итог миссии</h2><strong id="resultBadge" class="badge">Идёт полёт</strong></div>
-          <p id="resultSummary">Итог появится, когда анимация дойдёт до конца. Можно нажать «Пропустить».</p>
+          <div class="verdict-head"><h2 id="verdictTitle">Итог миссии</h2><strong id="resultBadge" class="badge">—</strong></div>
+          <p id="resultSummary"></p>
           <div id="criteriaList" class="criteria"></div>
           <details>
             <summary>Как считается модель и успех?</summary>
             <p>Движение интегрируется в плоскости под действием центральной гравитации и постоянной тяги. Массовый расход равен <code>F/(Isp·g₀)</code>. Успех: средняя высота в допуске, эксцентриситет ≤ 0,05, перицентр ≥ 120 км, рабочее тело не закончилось. Для наглядности высоты на 3D-схеме по умолчанию увеличены; кнопка «Реальный масштаб» показывает истинные пропорции.</p>
           </details>
+        </section>
+      </div>
+
+      <div class="col">
+        <section class="metrics" aria-label="Итоговые показатели">
+          <article class="metric"><span>Время полёта</span><strong id="rTimeMetric">—</strong><small id="rTimeNote">&nbsp;</small></article>
+          <article class="metric"><span>Конечная высота</span><strong id="rAltMetric">—</strong><small id="rAltNote">&nbsp;</small></article>
+          <article class="metric"><span>Скорость</span><strong id="rSpeedMetric">—</strong><small>инерциальная</small></article>
+          <article class="metric"><span>Рабочее тело</span><strong id="rFuelMetric">—</strong><small id="rFuelNote">&nbsp;</small></article>
         </section>
 
         <section class="panel" aria-labelledby="chartTitle">
@@ -164,7 +186,10 @@
           <div class="chart-wrap"><canvas id="altitudeChart" role="img" aria-label="График высоты аппарата по времени"></canvas></div>
         </section>
 
-        <button class="btn primary" id="backButton2" type="button">Изменить параметры</button>
+        <div class="actions">
+          <button class="btn primary" id="replayButton" type="button">Смотреть полёт ещё раз</button>
+          <button class="btn" id="backButton2" type="button">Изменить параметры</button>
+        </div>
       </div>
     </div>
   </section>
