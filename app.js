@@ -272,7 +272,8 @@
 
   /* ================= Состояние приложения ================= */
   const form = $("missionForm");
-  const screenInput = $("screenInput"), screenResult = $("screenResult");
+  const screenInput = $("screenInput"), screenFlight = $("screenFlight"), screenResult = $("screenResult");
+  let endTimer = null;
   const previewView = createView($("previewCanvas"));
   const orbitView = createView($("orbitCanvas"));
   const chartCanvas = $("altitudeChart");
@@ -326,11 +327,14 @@
     drawScene(previewView, { sp: sceneParams(previewCfg, false), config: previewCfg, records: previewRecords, index: idx, thrustOn: u < 1 });
   }
 
-  /* ----- Экран результата ----- */
+  /* ----- Экран полёта ----- */
   function updateMetrics(record, index) {
     const config = result.config;
+    const pct = index / Math.max(1, result.records.length - 1) * 100;
     $("timeMetric").textContent = formatTime(record.t);
-    $("progressMetric").textContent = `${Math.round(index / Math.max(1, result.records.length - 1) * 100)}% сценария`;
+    $("progressMetric").textContent = `${Math.round(pct)}% сценария`;
+    $("progressBar").style.width = `${pct}%`;
+    $("progressTrack").setAttribute("aria-valuenow", String(Math.round(pct)));
     $("altitudeMetric").textContent = `${nf.format(record.altitudeKm)} км`;
     $("targetMetric").textContent = `цель ${nf.format(config.targetAltitude)} км`;
     $("speedMetric").textContent = `${nf.format(record.speedKms)} км/с`;
@@ -338,6 +342,29 @@
     $("consumedMetric").textContent = `израсходовано ${nf.format(config.propellant - record.fuel)} кг`;
   }
 
+  function setStatus(text, cls) { const s = $("runStatus"); s.textContent = text; s.className = `pill ${cls || ""}`; }
+
+  function beginPlayback() {
+    clearTimeout(endTimer);
+    framePos = 0; lastIndex = -1; finished = false; playing = !reduceMotion;
+    $("pauseButton").textContent = "Пауза"; $("pauseButton").disabled = false; $("skipButton").disabled = false;
+    setStatus("Тяга включена", "running");
+    orbitView.pitch = 1.35; orbitView.pitchTarget = PITCH.angle; setViewButtons("angle");
+    if (reduceMotion) framePos = result.records.length - 1;
+  }
+
+  function finishPlayback(immediate) {
+    if (finished) return;
+    finished = true; playing = false;
+    $("pauseButton").disabled = true; $("skipButton").disabled = true;
+    if (immediate) { goToResults(); return; }
+    setStatus("Готово — открываю результаты…", "done");
+    endTimer = setTimeout(goToResults, 1500);
+  }
+
+  function setViewButtons(name) { root.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === name))); }
+
+  /* ----- Экран результатов ----- */
   function drawChart(index) {
     const { ctx, w, h } = fitCanvas(chartCanvas);
     ctx.clearRect(0, 0, w, h);
@@ -371,56 +398,45 @@
     ctx.fillStyle = "#ffb869"; ctx.fillText("цель", w - m.right - 34, yFor(target) - 6);
   }
 
-  const pendingCriteria = () => [
-    ["Высота цели", "Средняя высота должна попасть в допуск."], ["Форма орбиты", "Эксцентриситет не выше 0,05."],
-    ["Безопасный перицентр", "Не ниже 120 км над поверхностью."], ["Запас рабочего тела", "Топливо не должно закончиться до конца манёвра."]
-  ].map(([t, d]) => `<div class="criterion"><span aria-hidden="true">—</span><div><strong>${t}</strong><small>${d}</small></div></div>`).join("");
-
   function renderOutcome() {
     const f = result.final, r = result;
     const badge = $("resultBadge");
     badge.className = `badge ${r.success ? "success" : "failure"}`;
     badge.textContent = r.success ? "Миссия успешна" : "Критерии не выполнены";
     const why = { target: "автостоп у целевой орбиты", time: "достигнут лимит времени", reentry: "опасное снижение", escape: "аппарат покинул связанную орбиту" }[r.reason];
-    $("resultSummary").textContent = `Завершение: ${why}. Средняя высота ${nf.format(f.meanAltitudeKm)} км; эксцентриситет ${f.eccentricity.toFixed(4).replace('.', ',')}; перицентр ${nf.format(f.periapsisKm)} км; расход ${nf.format(r.consumed)} кг за ${formatTime(f.t)}.`;
+    const ecc = f.eccentricity.toFixed(4).replace(".", ",");
+    $("resultSummary").textContent = `Завершение: ${why}. Средняя высота ${nf.format(f.meanAltitudeKm)} км; эксцентриситет ${ecc}; перицентр ${nf.format(f.periapsisKm)} км; расход ${nf.format(r.consumed)} кг за ${formatTime(f.t)}.`;
     const items = [
       [r.criteria.target, "Высота цели", `Ошибка ${nf.format(Math.abs(f.meanAltitudeKm - r.config.targetAltitude))} км при допуске ±${nf.format(r.toleranceKm)} км.`],
-      [r.criteria.circular, "Форма орбиты", `Эксцентриситет ${f.eccentricity.toFixed(4).replace('.', ',')}; требуется ≤ 0,05.`],
+      [r.criteria.circular, "Форма орбиты", `Эксцентриситет ${ecc}; требуется ≤ 0,05.`],
       [r.criteria.safe, "Безопасный перицентр", `${nf.format(f.periapsisKm)} км; требуется ≥ 120 км.`],
       [r.criteria.fuel, "Запас рабочего тела", `Остаток ${nf.format(f.fuel)} кг; израсходовано ${nf.format(r.consumed)} кг.`]
     ];
     $("criteriaList").innerHTML = items.map(([ok, t, d]) => `<div class="criterion ${ok ? "pass" : "fail"}"><span aria-hidden="true">${ok ? "✓" : "×"}</span><div><strong>${t}: ${ok ? "выполнено" : "не выполнено"}</strong><small>${d}</small></div></div>`).join("");
+    $("rTimeMetric").textContent = formatTime(f.t);
+    $("rTimeNote").textContent = `лимит ${nf.format(r.config.durationDays)} сут`;
+    $("rAltMetric").textContent = `${nf.format(f.altitudeKm)} км`;
+    $("rAltNote").textContent = `цель ${nf.format(r.config.targetAltitude)} км`;
+    $("rSpeedMetric").textContent = `${nf.format(f.speedKms)} км/с`;
+    $("rFuelMetric").textContent = `${nf.format(f.fuel)} кг`;
+    $("rFuelNote").textContent = `израсходовано ${nf.format(r.consumed)} кг`;
     $("trendText").textContent = `Высота выросла на ${nf.format(f.altitudeKm - r.config.initialAltitude)} км.`;
   }
 
-  function setStatus(text, cls) { const s = $("runStatus"); s.textContent = text; s.className = `pill ${cls || ""}`; }
-
-  function beginPlayback() {
-    framePos = 0; lastIndex = -1; finished = false; playing = !reduceMotion;
-    $("pauseButton").textContent = "Пауза"; $("pauseButton").disabled = false; $("skipButton").disabled = false;
-    $("resultBadge").className = "badge"; $("resultBadge").textContent = "Идёт полёт";
-    $("resultSummary").textContent = "Итог появится, когда анимация дойдёт до конца. Можно нажать «Пропустить».";
-    $("criteriaList").innerHTML = pendingCriteria();
-    $("trendText").textContent = "Рост орбиты по времени.";
-    setStatus("Тяга включена", "running");
-    orbitView.pitch = 1.35; orbitView.pitchTarget = PITCH.angle; setViewButtons("angle");
-    if (reduceMotion) { framePos = result.records.length - 1; }
-  }
-
-  function finishPlayback() {
-    finished = true; playing = false;
-    $("pauseButton").disabled = true; $("skipButton").disabled = true;
-    setStatus("Моделирование завершено", "done");
+  function goToResults() {
+    clearTimeout(endTimer);
+    showScreen("result");
     renderOutcome();
+    drawChart(result.records.length - 1);
   }
-
-  function setViewButtons(name) { root.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === name))); }
 
   function showScreen(name) {
     screen = name;
-    screenInput.hidden = name !== "input"; screenResult.hidden = name !== "result";
+    screenInput.hidden = name !== "input"; screenFlight.hidden = name !== "flight"; screenResult.hidden = name !== "result";
     global.scrollTo(0, 0);
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    const title = { flight: "flightTitle", result: "resultTitle" }[name];
+    if (title) $(title).focus({ preventScroll: true });
   }
 
   function startSimulation(event) {
@@ -431,26 +447,23 @@
     if (error) { box.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" }); return; }
     result = simulateMission(config);
     $("resultSpeed").value = $("playbackSpeed").value;
-    const maxAlt = Math.max(...result.records.map((p) => p.altitudeKm));
-    result.maxAlt = maxAlt;
-    showScreen("result");
-    $("scaleChip").textContent = "";
+    result.maxAlt = Math.max(...result.records.map((p) => p.altitudeKm));
+    showScreen("flight");
     beginPlayback();
-    requestAnimationFrame(() => { lastIndex = -1; });
   }
 
   function currentSceneParams() { return sceneParams(result.config, realScale, result.maxAlt); }
 
-  function resultFrame(dt) {
+  function flightFrame(dt) {
     stepView(orbitView, dt);
     const n = result.records.length;
     if (playing && !finished) framePos += dt * Number($("resultSpeed").value) * (n - 1) / 14;
     const index = Math.min(n - 1, Math.floor(framePos));
-    if (index !== lastIndex) { lastIndex = index; updateMetrics(result.records[index], index); drawChart(index); }
+    if (index !== lastIndex) { lastIndex = index; updateMetrics(result.records[index], index); }
     const sp = currentSceneParams();
     $("scaleChip").textContent = sp.k > 1.01 ? `Высоты увеличены ×${nf.format(sp.k)}` : "Реальный масштаб";
     drawScene(orbitView, { sp, config: result.config, records: result.records, index, thrustOn: !finished && result.records[index].fuel > 0 });
-    if (index >= n - 1 && !finished) finishPlayback();
+    if (index >= n - 1 && !finished) finishPlayback(false);
   }
 
   /* ----- События ----- */
@@ -459,7 +472,8 @@
   form.addEventListener("input", () => { $("formError").hidden = true; refreshPreview(); });
   $("defaultButton").addEventListener("click", () => { form.reset(); $("angleOutput").textContent = "0°"; $("formError").hidden = true; refreshPreview(); });
 
-  const goBack = () => { playing = false; showScreen("input"); };
+  const goBack = () => { clearTimeout(endTimer); playing = false; showScreen("input"); };
+  $("abortButton").addEventListener("click", goBack);
   $("backButton").addEventListener("click", goBack);
   $("backButton2").addEventListener("click", goBack);
 
@@ -469,8 +483,9 @@
     $("pauseButton").textContent = playing ? "Пауза" : "Продолжить";
     setStatus(playing ? "Тяга включена" : "Просмотр на паузе", playing ? "running" : "paused");
   });
-  $("skipButton").addEventListener("click", () => { framePos = result.records.length - 1; });
-  $("replayButton").addEventListener("click", () => { beginPlayback(); });
+  $("skipButton").addEventListener("click", () => { framePos = result.records.length - 1; finishPlayback(true); });
+  $("replayButton").addEventListener("click", () => { showScreen("flight"); beginPlayback(); });
+  global.addEventListener("resize", () => { if (screen === "result" && result) drawChart(result.records.length - 1); });
 
   root.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
     orbitView.pitchTarget = PITCH[b.dataset.view]; setViewButtons(b.dataset.view);
@@ -498,9 +513,8 @@
     if (lastTs === null) lastTs = ts;
     const dt = Math.min(0.1, (ts - lastTs) / 1000); lastTs = ts;
     if (screen === "input") drawPreviewFrame(dt);
-    else if (result) resultFrame(dt);
+    else if (screen === "flight" && result) flightFrame(dt);
   }
   refreshPreview();
-  $("criteriaList").innerHTML = pendingCriteria();
   global.requestAnimationFrame(tick);
 })(typeof window !== "undefined" ? window : globalThis);
